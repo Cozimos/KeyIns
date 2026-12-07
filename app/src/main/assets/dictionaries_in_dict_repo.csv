@@ -1,0 +1,14 @@
+emoji,en_AU,cldr,emoji_cldr_signal_dictionaries/emoji_en_au.dict
+main,en_AU,legacy,dictionaries/main_en_au.dict
+emoji,en_CA,cldr,emoji_cldr_signal_dictionaries/emoji_en_ca.dict
+main,en_CA,exp,dictionaries/main_en_ca__experimental.dict
+emoji,en_GB,cldr,emoji_cldr_signal_dictionaries/emoji_en_gb.dict
+main,en_GB,legacy,dictionaries/main_en_gb.dict
+main,en_GB,exp,dictionaries/main_en_gb__experimental.dict
+main,en_US,legacy,dictionaries/main_en_us.dict
+main,en_US,exp,dictionaries/main_en_us__experimental.dict
+symbols,en,exp,dictionaries/symbols_en__experimental.dict
+emoji,en,legacy,dictionaries/emoji_en.dict
+emoji,en,cldr,emoji_cldr_signal_dictionaries/emoji_en.dict
+emoji,id,cldr,emoji_cldr_signal_dictionaries/emoji_id.dict
+main,id,exp,dictionaries/main_id__experimental.dict

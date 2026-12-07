@@ -1,0 +1,89 @@
+name: Build release APK (with Rust glide engine) - Unsigned
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Create a GitHub release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  # folder that holds settings.gradle, gradlew and leantype-glide/ (the repo root, or e.g. leantype-inspect)
+  PROJECT_DIR: .
+  NDK_VERSION: 28.0.13004108
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Android NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;${NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ${{ env.PROJECT_DIR }}/leantype-glide
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Test the glide engine (host)
+        working-directory: ${{ env.PROJECT_DIR }}/leantype-glide
+        run: cargo test --release
+
+      - name: Accuracy gate (Python reference, en_US)
+        working-directory: ${{ env.PROJECT_DIR }}/tools/dict
+        run: |
+          python3 lgd.py --words data/en_US.words.tsv --bigrams data/en_US.bigrams.tsv --bigram-ranks --out /tmp/en_US.lgd --check
+          LGD=/tmp/en_US.lgd WORDS=data/en_US.words.tsv TRIALS=60 python3 glide_ref.py
+
+      - name: Build standard + offline release APKs (unsigned)
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleStandardRelease assembleOfflineRelease
+
+      - name: Check the Rust engine is in every APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          for apk in $(find app/build/outputs/apk -name '*.apk'); do
+            unzip -l "$apk" | grep -q libleantype_glide.so || { echo "::error::$apk has no libleantype_glide.so"; exit 1; }
+            echo "ok: $apk"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LeanType-release-apks-unsigned
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/**/release/*.apk
+
+      - name: GitHub release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('build-{0}', github.run_number) }}
+          files: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/**/release/*.apk
+          generate_release_notes: true

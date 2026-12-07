@@ -1,0 +1,16 @@
+[package]
+name = "glide-core"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "LeanType swipe engine: Wisp's decoder (DTW, personal style) fed by a Glissando-style 3-phase trie search over a memory-mapped dictionary"
+
+[lib]
+name = "glide_core"
+
+[[bin]]
+name = "leantype-dictc"
+path = "src/bin/leantype-dictc.rs"
+
+[dependencies]
+memmap2 = "0.9"
