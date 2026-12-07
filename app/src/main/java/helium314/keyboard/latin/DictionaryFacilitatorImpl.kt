@@ -5,6 +5,8 @@
  */
 package helium314.keyboard.latin
 
+import helium314.keyboard.latin.utils.JniUtils
+
 import android.Manifest
 import android.content.Context
 import android.content.SharedPreferences

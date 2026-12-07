@@ -113,7 +113,7 @@ class ClipboardHistoryManager(
         } else {
             null
         }
-        val lastDismissedClipboard = prefs.getString("last_dismissed_clipboard_text", "")
+        val lastDismissedClipboard = latinIME.prefs().getString("last_dismissed_clipboard_text", "")
         if (!currentText.isNullOrEmpty() && currentText != lastDismissedClipboard && currentText != lastPrimaryClipText) {
             dontShowCurrentSuggestion = false
         }

@@ -104,10 +104,32 @@ class ProofreadService(private val context: Context) {
 
     suspend fun fetchAvailableModels(provider: AIProvider): List<String> = withContext(Dispatchers.IO) {
         when (provider) {
-            AIProvider.GEMINI -> fetchGeminiModels()
-            AIProvider.GROQ -> fetchGroqModels()
+            AIProvider.GEMINI -> AVAILABLE_MODELS
+            AIProvider.GROQ -> GroqModels.AVAILABLE_MODELS
             else -> emptyList()
         }
+    }
+
+    // Shared settings UI also compiles in the standard flavor. These methods keep
+    // the flavor-specific offline model controls source-compatible without enabling
+    // offline inference in this flavor.
+    fun getModelPath(): String? = null
+    fun setModelPath(path: String?) { /* Offline models are unavailable in this flavor. */ }
+    fun unloadModel() { /* No offline model is loaded in this flavor. */ }
+
+    fun getSystemPrompt(): String = securePrefs.getString(KEY_OFFLINE_SYSTEM_PROMPT, "") ?: ""
+    fun setSystemPrompt(prompt: String) {
+        securePrefs.edit().putString(KEY_OFFLINE_SYSTEM_PROMPT, prompt).apply()
+    }
+    fun getTranslateSystemPrompt(): String = securePrefs.getString(KEY_OFFLINE_TRANSLATE_SYSTEM_PROMPT, "") ?: ""
+    fun setTranslateSystemPrompt(prompt: String) {
+        securePrefs.edit().putString(KEY_OFFLINE_TRANSLATE_SYSTEM_PROMPT, prompt).apply()
+    }
+
+    fun getModelName(): String = securePrefs.getString(KEY_MODEL_NAME, DEFAULT_MODEL) ?: DEFAULT_MODEL
+
+    fun setModelName(modelName: String) {
+        securePrefs.edit().putString(KEY_MODEL_NAME, modelName.trim()).apply()
     }
 
     fun getTranslateModelName(): String = securePrefs.getString(KEY_TRANSLATE_MODEL_NAME, "") ?: ""
@@ -766,6 +788,8 @@ class ProofreadService(private val context: Context) {
         private const val PREFS_NAME = "gemini_prefs"
         private const val KEY_API_KEY = "gemini_api_key"
         private const val KEY_MODEL_NAME = "gemini_model_name"
+        private const val KEY_OFFLINE_SYSTEM_PROMPT = "offline_system_prompt"
+        private const val KEY_OFFLINE_TRANSLATE_SYSTEM_PROMPT = "offline_translate_system_prompt"
         private const val KEY_TRANSLATE_MODEL_NAME = "translate_gemini_model_name"
         private const val KEY_TARGET_LANGUAGE = "gemini_target_language"
         private const val KEY_SOURCE_LANGUAGE = "pref_translation_source_language"
