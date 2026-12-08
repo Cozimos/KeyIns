@@ -962,7 +962,8 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
     private fun leanGlideSuggestions(composedData: ComposedData, ngramContext: NgramContext, keyboard: Keyboard, group: DictionaryGroup): List<SuggestedWordInfo>? {
         if (!LeanGlide.available) return null
         val app = mContext ?: return null
-        val source = group.getDict(Dictionary.TYPE_MAIN) ?: return null
+        // the keyboard's own main dictionary may not be downloaded; the swipe dictionary does not need it
+        val source = group.getDict(Dictionary.TYPE_MAIN) ?: Dictionary.DICTIONARY_APPLICATION_DEFINED
         val p = composedData.mInputPointers
         val previous = if (ngramContext.isNthPrevWordBeginningOfSentence(1)) null else ngramContext.getNthPrevWord(1)?.toString()
         val hits = LeanGlide.decode(app, this, group.locale, keyboard, p.xCoordinates, p.yCoordinates, p.pointerSize, previous) ?: return null

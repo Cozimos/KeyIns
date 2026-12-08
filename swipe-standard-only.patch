@@ -1,0 +1,78 @@
+diff --git a/.github/workflows/build-release-apk.yml b/.github/workflows/build-release-apk.yml
+--- a/.github/workflows/build-release-apk.yml
++++ b/.github/workflows/build-release-apk.yml
+@@ -61,11 +61,11 @@
+           python3 lgd.py --words data/en_US.words.tsv --bigrams data/en_US.bigrams.tsv --bigram-ranks --out /tmp/en_US.lgd --check
+           LGD=/tmp/en_US.lgd WORDS=data/en_US.words.tsv TRIALS=60 python3 glide_ref.py
+
+-      - name: Build standard + offline release APKs (unsigned)
++      - name: Build standard release APK (unsigned)
+         working-directory: ${{ env.PROJECT_DIR }}
+         run: |
+           chmod +x gradlew
+-          ./gradlew --no-daemon assembleStandardRelease assembleOfflineRelease
++          ./gradlew --no-daemon assembleStandardRelease
+
+       - name: Check the Rust engine is in every APK
+         working-directory: ${{ env.PROJECT_DIR }}
+diff --git a/.github/workflows/build-test-auto.yml b/.github/workflows/build-test-auto.yml
+--- a/.github/workflows/build-test-auto.yml
++++ b/.github/workflows/build-test-auto.yml
+@@ -12,7 +12,6 @@
+     paths:
+       - 'app/src/main/java**'
+       - 'app/src/standard/**'
+-      - 'app/src/offline/**'
+   workflow_dispatch:
+
+ jobs:
+@@ -42,19 +41,10 @@
+       - name: Grant execute permission for gradlew
+         run: chmod +x gradlew
+
+-      # Each flavor compiles the main sources again, so build only the flavors the PR touches:
+-      # offline sources -> offline, anything else (main, standard) -> standard. Manual runs build both.
++      # Only the standard flavor exists.
+       - name: Build with Gradle
+         run: |
+-          if [ "${{ github.event_name }}" != "pull_request" ]; then
+-            TASKS="compileStandardRunTestsKotlin compileOfflineRunTestsKotlin"
+-          else
+-            CHANGED=$(git diff --name-only HEAD^1 HEAD | grep '^app/src/' || true)
+-            TASKS=""
+-            if echo "$CHANGED" | grep -qv '^app/src/offline/'; then TASKS="compileStandardRunTestsKotlin"; fi
+-            if echo "$CHANGED" | grep -q '^app/src/offline/'; then TASKS="$TASKS compileOfflineRunTestsKotlin"; fi
+-            [ -n "$TASKS" ] || TASKS="compileStandardRunTestsKotlin"
+-          fi
++          TASKS="compileStandardRunTestsKotlin"
+           echo "Building: $TASKS"
+           ./gradlew $TASKS
+
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -42,11 +42,6 @@
+             dimension = "privacy"
+             minSdk = 23
+         }
+-        create("offline") {
+-            dimension = "privacy"
+-            applicationIdSuffix = ".offline"
+-            minSdk = 23
+-        }
+     }
+
+     signingConfigs {
+diff --git a/app/src/main/java/helium314/keyboard/latin/DictionaryFacilitatorImpl.kt b/app/src/main/java/helium314/keyboard/latin/DictionaryFacilitatorImpl.kt
+--- a/app/src/main/java/helium314/keyboard/latin/DictionaryFacilitatorImpl.kt
++++ b/app/src/main/java/helium314/keyboard/latin/DictionaryFacilitatorImpl.kt
+@@ -962,7 +962,8 @@
+     private fun leanGlideSuggestions(composedData: ComposedData, ngramContext: NgramContext, keyboard: Keyboard, group: DictionaryGroup): List<SuggestedWordInfo>? {
+         if (!LeanGlide.available) return null
+         val app = mContext ?: return null
+-        val source = group.getDict(Dictionary.TYPE_MAIN) ?: return null
++        // the keyboard's own main dictionary may not be downloaded; the swipe dictionary does not need it
++        val source = group.getDict(Dictionary.TYPE_MAIN) ?: Dictionary.DICTIONARY_APPLICATION_DEFINED
+         val p = composedData.mInputPointers
+         val previous = if (ngramContext.isNthPrevWordBeginningOfSentence(1)) null else ngramContext.getNthPrevWord(1)?.toString()
+         val hits = LeanGlide.decode(app, this, group.locale, keyboard, p.xCoordinates, p.yCoordinates, p.pointerSize, previous) ?: return null

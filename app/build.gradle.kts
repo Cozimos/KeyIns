@@ -42,11 +42,6 @@ android {
             dimension = "privacy"
             minSdk = 23
         }
-        create("offline") {
-            dimension = "privacy"
-            applicationIdSuffix = ".offline"
-            minSdk = 23
-        }
     }
 
     signingConfigs {
