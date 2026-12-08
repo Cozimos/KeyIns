@@ -30,7 +30,7 @@ class LgdDictionary private constructor(locale: Locale, private var handle: Long
         val text = lock.read {
             if (handle == 0L) return null
             when {
-                typed.isEmpty() -> if (prev.isEmpty()) "" else LeanGlideNative.suggestNext(handle, prev, MAX_NEXT)
+                typed.isEmpty() -> LeanGlideNative.suggestNext(handle, prev, MAX_NEXT)
                 typed.codePointCount(0, typed.length) < 2 -> "" // one letter: too early to suggest
                 else -> LeanGlideNative.suggest(handle, typed, prev, MAX_TYPED)
             }
@@ -71,10 +71,13 @@ class LgdDictionary private constructor(locale: Locale, private var handle: Long
 
         /** The language's swipe dictionary opened for typing, or null when there is none (or the library is missing). */
         fun open(context: Context, locale: Locale): LgdDictionary? {
-            if (!LeanGlideNative.loaded) return null
-            val file = LeanGlide.fileFor(context, locale) ?: return null
+            if (!LeanGlideNative.loaded) { LeanGlide.typingNote = "typing: library missing: ${LeanGlideNative.loadError}"; return null }
+            val file = LeanGlide.fileFor(context, locale)
+            if (file == null) { LeanGlide.typingNote = "typing: no dictionary for ${LeanGlide.tagOf(locale)}"; return null }
             val h = LeanGlideNative.suggestOpen(file.absolutePath)
-            return if (h == 0L) null else LgdDictionary(locale, h)
+            if (h == 0L) { LeanGlide.typingNote = "typing: could not open ${file.name}"; return null }
+            LeanGlide.typingNote = "typing: ready (${LeanGlide.tagOf(locale)})"
+            return LgdDictionary(locale, h)
         }
     }
 }

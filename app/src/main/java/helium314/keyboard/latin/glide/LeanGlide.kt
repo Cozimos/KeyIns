@@ -51,13 +51,16 @@ object LeanGlide {
 
     @Volatile private var lastError: String? = null
 
+    /** What the typing dictionary did the last time it was opened, for the dictionary settings. */
+    @Volatile var typingNote: String = "typing: not loaded yet"
+
     /** One line saying what the engine is doing, for the dictionary settings: why swiping might not work. */
     fun state(): String = when {
         !LeanGlideNative.loaded -> "Engine library missing from this build: ${LeanGlideNative.loadError}"
         lastError != null -> "Error: $lastError"
         synchronized(lock) { handle != 0L } -> "Engine ready (${synchronized(lock) { handleTag }})"
         else -> "Engine not open yet: no swipe dictionary for this language"
-    }
+    } + "\n" + typingNote
 
     /** The language a dictionary file is named after: "en_US", "id" (Android still reports Indonesian as "in"). */
     fun tagOf(locale: Locale): String {
@@ -117,7 +120,8 @@ object LeanGlide {
         }
     }
 
-    /** Picks, copies and verifies the file to open. */
+    /** Picks, copies and verifies the file to open. Synchronised: the swipe engine and the typing dictionary both come here at start. */
+    @Synchronized
     private fun prepare(context: Context, facilitator: DictionaryFacilitator?, locale: Locale): File? {
         val tag = tagOf(locale)
         var f = existingFile(context, locale)
@@ -145,7 +149,6 @@ object LeanGlide {
     }
 
     /** The language's checked dictionary file, copied from the APK if needed (for typing suggestions). Null when there is none. */
-    @Synchronized
     fun fileFor(context: Context, locale: Locale): File? = try {
         prepare(context.applicationContext, null, locale)
     } catch (t: Throwable) { lastError = "${t.javaClass.simpleName}: ${t.message}"; null }

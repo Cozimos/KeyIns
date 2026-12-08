@@ -170,15 +170,55 @@ pub fn suggest(d: &Dict, typed: &str, prev: Option<&str>, max: usize) -> Vec<Sug
     out
 }
 
-/// What usually follows `prev`, best first (empty when the word list has no pairs for it).
+/// The likeliest words overall (best-first over the trie, by the highest probability below each node).
+fn top_words(d: &Dict, max: usize) -> Vec<u32> {
+    let mut heap: BinaryHeap<(u8, u32, bool)> = BinaryHeap::new();
+    heap.push((255, 0, false));
+    let (mut out, mut pops) = (Vec::new(), 0);
+    while let Some((_, id, is_word)) = heap.pop() {
+        pops += 1;
+        if pops > 4000 || out.len() >= max {
+            break;
+        }
+        if is_word {
+            out.push(id);
+            continue;
+        }
+        let n = d.node(id);
+        if n.terminal {
+            heap.push((n.prob, id, true));
+        }
+        for cid in n.first..n.first + n.count as u32 {
+            if n.count > 0 {
+                heap.push((d.node(cid).max_prob, cid, false));
+            }
+        }
+    }
+    out
+}
+
+/// What to suggest after a space: the words that usually follow `prev` (empty `prev`: start of a sentence), best first,
+/// then the most common words, so the strip is never empty.
 pub fn next_words(d: &Dict, prev: &str, max: usize) -> Vec<Sug> {
-    let Some(k) = loose_key(prev) else { return Vec::new() };
-    let Some(p) = d.find(&k.iter().collect::<String>()) else { return Vec::new() };
-    d.followers(p)
-        .into_iter()
-        .take(max)
+    let mut ids: Vec<u32> = match loose_key(prev).and_then(|k| d.find(&k.iter().collect::<String>())) {
+        Some(p) => d.followers(p).into_iter().take(max).collect(),
+        None => Vec::new(),
+    };
+    let listed = ids.len();
+    for id in top_words(d, max + listed) {
+        if ids.len() >= max {
+            break;
+        }
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    ids.into_iter()
         .enumerate()
-        .map(|(rank, id)| Sug { word: d.word_of(id).to_string(), score: 500_000 - rank as i32 * 20_000, kind: 8 })
+        .map(|(rank, id)| {
+            let score = if rank < listed { 500_000 - rank as i32 * 20_000 } else { 300_000 - rank as i32 * 10_000 };
+            Sug { word: d.word_of(id).to_string(), score, kind: 8 }
+        })
         .collect()
 }
 
@@ -239,7 +279,10 @@ mod tests {
     #[test]
     fn the_word_before_lifts_followers() {
         let d = dict();
-        assert_eq!(words(&next_words(&d, "the", 5)), ["world", "good"]);
+        let next = next_words(&d, "the", 5);
+        assert_eq!(words(&next)[..2], ["world", "good"]); // listed followers first
+        assert_eq!(next.len(), 5); // then the most common words fill the strip
+        assert_eq!(words(&next_words(&d, "", 2)), ["the", "good"]); // start of a sentence: the commonest words
         assert_eq!(frequency(&d, "Hello"), 200);
         assert_eq!(frequency(&d, "nope"), -1);
     }
