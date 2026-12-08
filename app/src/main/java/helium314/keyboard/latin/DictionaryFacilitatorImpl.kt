@@ -254,6 +254,8 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
 
         mValidSpellingWordWriteCache?.evictAll()
         mValidSpellingWordReadCache?.evictAll()
+        // open the swipe dictionary now, in the background, so the first swipe is already served
+        LeanGlide.warmUp(context.applicationContext, this, dictionaryGroups.firstOrNull()?.locale ?: newLocale)
     }
 
     /** creates dictionaryGroups for [newLocales] with given [newSubDictTypes], trying to re-use existing dictionaries.
@@ -389,6 +391,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         timeStampInSeconds: Long, blockPotentiallyOffensive: Boolean
     ) {
         if (isBlacklisted(suggestion)) return
+        LeanGlide.addWord(suggestion) // swipeable at once, the dictionary file is not touched
         // Update the spelling cache before learning. Words that are not yet added to user history
         // and appear in no other language model are not considered valid.
         putWordIntoValidSpellingWordCache("addToUserHistory", suggestion)
@@ -653,7 +656,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         val waitForOtherDicts = if (dictGroups.size <= 1) null else CountDownLatch(dictGroups.size - 1)
         val suggestionsArray = Array<List<SuggestedWordInfo>?>(dictGroups.size) { null }
         for (i in 1..dictGroups.lastIndex) {
-            if (composedData.mIsBatchMode && !JniUtils.sHaveGoogleGestureLib) { waitForOtherDicts?.countDown(); continue }
+            if (composedData.mIsBatchMode) { waitForOtherDicts?.countDown(); continue }
             scope.launch {
                 try {
                     suggestionsArray[i] = getSuggestions(composedData, ngramContext, settingsValuesForSuggestion, sessionId,
@@ -666,11 +669,12 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
             }
         }
         try {
-            val lean = if (composedData.mIsBatchMode) leanGlideSuggestions(composedData, ngramContext, keyboard, dictGroups[0]) else null
-            suggestionsArray[0] = lean
-                ?: if (composedData.mIsBatchMode && !JniUtils.sHaveGoogleGestureLib) emptyList() // engine still building: nothing to ask
-                else getSuggestions(composedData, ngramContext, settingsValuesForSuggestion, sessionId,
+            suggestionsArray[0] = if (composedData.mIsBatchMode) {
+                leanGlideSuggestions(composedData, ngramContext, keyboard, dictGroups[0]) ?: emptyList() // engine not open yet: nothing to ask
+            } else {
+                getSuggestions(composedData, ngramContext, settingsValuesForSuggestion, sessionId,
                     proximityInfoHandle, weightOfLangModelVsSpatialModel, dictGroups[0])
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Error querying primary dictionary for locale ${dictGroups[0].locale}", e)
         }
@@ -968,12 +972,6 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
         }
     }
 
-    override fun forEachPersonalWord(consumer: WordConsumer) {
-        val group = dictionaryGroups.firstOrNull() ?: return
-        group.getSubDict(Dictionary.TYPE_USER_HISTORY)?.forEachWord(consumer)
-        group.getSubDict(Dictionary.TYPE_USER)?.forEachWord(consumer)
-    }
-
     override fun recordGestureCorrection(picked: String, replaced: String) {
         mContext?.let { LeanGlide.learn(it, picked, true) }
         gestureWordBias?.let {
@@ -1100,6 +1098,7 @@ class DictionaryFacilitatorImpl : DictionaryFacilitator {
             dict.removeUnigramEntryDynamically(word)
             dict.onFinishInput() // write it now, a history that is not used for typing is not flushed otherwise
         }
+        LeanGlide.removeWord(word)
         sessionWordBoost?.removeWord(word)
     }
 

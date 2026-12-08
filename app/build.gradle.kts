@@ -112,7 +112,7 @@ android {
         if (number.isNotEmpty()) {
             outputs.all {
                 val output = this as? com.android.build.gradle.api.ApkVariantOutput
-                output?.outputFileName = "$number-LeanType_${defaultConfig.versionName}-${flavor}-${buildType.name}.apk"
+                output?.outputFileName = "$number-KeyIns_${defaultConfig.versionName}-${flavor}-${buildType.name}.apk"
             }
         }
     }

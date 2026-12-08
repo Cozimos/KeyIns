@@ -565,7 +565,10 @@ impl Glide {
         self.extras = old
             .into_iter()
             .filter_map(|e| {
-                let letters = self.fold(&e.word)?;
+                let letters = self.fold(&e.word).unwrap_or_default();
+                if letters.is_empty() && !self.alphabet.is_empty() {
+                    return None;
+                }
                 Some(Extra { word: e.word, letters, prob: e.prob })
             })
             .collect();
@@ -598,9 +601,11 @@ impl Glide {
             if self.dict.find_word(w).is_some() {
                 continue;
             }
-            if let Some(letters) = self.fold(w) {
-                list.push(Extra { word: w.clone(), letters, prob: *prob });
+            let letters = self.fold(w).unwrap_or_default();
+            if letters.is_empty() && !self.alphabet.is_empty() {
+                continue;
             }
+            list.push(Extra { word: w.clone(), letters, prob: *prob });
         }
         self.extras = list;
         self.boosts.clear();
@@ -609,6 +614,34 @@ impl Glide {
                 self.boosts.insert(id, (*b).clamp(0, 300) as i16);
             }
         }
+    }
+
+    /// Makes one word swipeable now, without touching the dictionary: a word the dictionary has gets `boost` points,
+    /// any other becomes an extra with probability `prob`. Calling again for the same word updates it.
+    pub fn add_personal(&mut self, word: &str, prob: i32, boost: i32) {
+        if let Some(id) = self.dict.find_word(word) {
+            self.boosts.insert(id, boost.clamp(0, 300) as i16);
+            return;
+        }
+        let letters = self.fold(word).unwrap_or_default();
+        if letters.is_empty() && !self.alphabet.is_empty() {
+            return;
+        }
+        if let Some(e) = self.extras.iter_mut().find(|e| e.word == word) {
+            e.prob = prob;
+            return;
+        }
+        if self.extras.len() < 5000 {
+            self.extras.push(Extra { word: word.to_string(), letters, prob });
+        }
+    }
+
+    /// Forgets a personal word (an extra, or a dictionary word's boost).
+    pub fn remove_personal(&mut self, word: &str) {
+        if let Some(id) = self.dict.find_word(word) {
+            self.boosts.remove(&id);
+        }
+        self.extras.retain(|e| e.word != word);
     }
 
     /// This person's own pairs, `(word before, word, strength 0 to 1)`.
@@ -862,6 +895,9 @@ impl Glide {
         }
         let extras = std::mem::take(&mut self.extras);
         for (k, e) in extras.iter().enumerate() {
+            if e.letters.is_empty() {
+                continue;
+            }
             let (first, last) = (e.letters[0] as usize, *e.letters.last().unwrap() as usize);
             if !self.start_ok[first] || !self.end_ok[last] {
                 continue;

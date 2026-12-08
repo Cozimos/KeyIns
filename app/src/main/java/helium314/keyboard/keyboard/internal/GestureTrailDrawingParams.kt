@@ -48,10 +48,11 @@ class GestureTrailDrawingParams(mainKeyboardViewAttr: TypedArray) {
         }
 
         mTrailLingerDuration = mFadeoutStartDelay + mFadeoutDuration
-        mUpdateInterval = mainKeyboardViewAttr.getInt(R.styleable.MainKeyboardView_gestureTrailUpdateInterval, 0)
+        mUpdateInterval = mainKeyboardViewAttr.getInt(R.styleable.MainKeyboardView_gestureTrailUpdateInterval, 0).coerceAtLeast(MIN_UPDATE_INTERVAL)
     }
 
     companion object {
+        private const val MIN_UPDATE_INTERVAL = 33 // millisecond: the trail is redrawn at most 30 times a second
         private const val FADEOUT_START_DELAY_FOR_DEBUG = 2000 // millisecond
         private const val FADEOUT_DURATION_FOR_DEBUG = 200 // millisecond
     }

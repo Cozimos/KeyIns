@@ -144,6 +144,14 @@ fun DictionaryScreen(
                             value = { NextScreenIcon() }
                         )
 
+                        Preference(
+                            name = "Swipe dictionary",
+                            description = "Compile, curate, export and import the glide typing dictionary",
+                            icon = R.drawable.ic_dictionary,
+                            onClick = { SettingsDestination.navigateTo(SettingsDestination.SwipeDictionary) },
+                            value = { NextScreenIcon() }
+                        )
+
                         // Dictionary Source Entry
                         Preference(
                             name = stringResource(R.string.dictionary_source_title),

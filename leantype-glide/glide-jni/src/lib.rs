@@ -1,16 +1,24 @@
 //! JNI marshalling only; the logic lives in `glide-core`. A `Glide` lives behind a `jlong` handle owned by Kotlin's
-//! `LeanGlideNative`. Kotlin serialises all calls on one handle.
+//! `LeanGlideNative`. Kotlin serialises all calls on one handle. Every call is wrapped so a Rust panic returns an empty
+//! result instead of killing the keyboard.
 
-use glide_core::dict::{compile_files, Dict};
+use glide_core::dict::{merge_files, Dict};
 use glide_core::engine::{Geometry, Glide, Style, MAX_POINTS};
 use jni::objects::{JClass, JFloatArray, JIntArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::JNIEnv;
 use std::collections::HashMap;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 
+fn guard<T>(default: T, f: impl FnOnce() -> T) -> T {
+    catch_unwind(AssertUnwindSafe(f)).unwrap_or(default)
+}
+
 fn text(env: &mut JNIEnv, s: &JString) -> String {
-    if s.is_null() { return String::new(); }
+    if s.is_null() {
+        return String::new();
+    }
     env.get_string(s).map(|s| s.into()).unwrap_or_default()
 }
 
@@ -61,37 +69,47 @@ fn jstr<'a>(env: &mut JNIEnv<'a>, s: String) -> JString<'a> {
     env.new_string(s).unwrap_or_else(|_| unsafe { JString::from_raw(std::ptr::null_mut()) })
 }
 
-/// Compiles word list files into a dictionary. Returns "OK words nodes bytes" or "ERR message".
+/// Adds the words of a `word TAB probability` file to the dictionary at `old` (empty: none) and writes `out`.
+/// Returns "OK words nodes bytes" or "ERR message".
 #[no_mangle]
-pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_compile<'a>(
-    mut env: JNIEnv<'a>, _c: JClass, words: JString, bigrams: JString, ranks: jboolean, out: JString,
+pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_merge<'a>(
+    mut env: JNIEnv<'a>, _c: JClass, old: JString, words: JString, out: JString,
 ) -> JString<'a> {
-    let (w, b, o) = (text(&mut env, &words), text(&mut env, &bigrams), text(&mut env, &out));
-    let r = compile_files(Path::new(&w), if b.is_empty() { None } else { Some(Path::new(&b)) }, ranks != 0, Path::new(&o));
-    let s = match r {
-        Ok(s) => format!("OK {} {} {}", s.words, s.nodes, s.bytes),
-        Err(e) => format!("ERR {e}"),
-    };
+    let (o, w, p) = (text(&mut env, &old), text(&mut env, &words), text(&mut env, &out));
+    let s = guard("ERR internal error".to_string(), || {
+        match merge_files(if o.is_empty() { None } else { Some(Path::new(&o)) }, Path::new(&w), Path::new(&p)) {
+            Ok(s) => format!("OK {} {} {}", s.words, s.nodes, s.bytes),
+            Err(e) => format!("ERR {e}"),
+        }
+    });
     jstr(&mut env, s)
 }
 
-/// Maps the dictionary and creates a decoder on the given layout; 0 when the file is unusable.
+/// Checks every node of a dictionary file once. "OK words nodes bytes" or "ERR message".
 #[no_mangle]
-pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_open(
-    mut env: JNIEnv, _c: JClass, path: JString, codes: JIntArray, xs: JFloatArray, ys: JFloatArray, kw: jfloat, kh: jfloat,
-) -> jlong {
+pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_verify<'a>(mut env: JNIEnv<'a>, _c: JClass, path: JString) -> JString<'a> {
     let p = text(&mut env, &path);
-    let Some((alphabet, geo)) = layout(&env, &codes, &xs, &ys, kw, kh) else { return 0 };
-    match Dict::open(Path::new(&p)) {
-        Ok(d) => Box::into_raw(Box::new(Glide::new(d, &alphabet, geo))) as jlong,
+    let s = guard("ERR internal error".to_string(), || match Dict::open_validated(Path::new(&p)) {
+        Ok(d) => format!("OK {} {} {}", d.word_count(), d.node_count(), d.byte_len()),
+        Err(e) => format!("ERR {e}"),
+    });
+    jstr(&mut env, s)
+}
+
+/// Maps the dictionary and creates a decoder; the layout is set by the first swipe. 0 when the file is unusable.
+#[no_mangle]
+pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_open(mut env: JNIEnv, _c: JClass, path: JString) -> jlong {
+    let p = text(&mut env, &path);
+    guard(0, || match Dict::open(Path::new(&p)) {
+        Ok(d) => Box::into_raw(Box::new(Glide::new(d, &[], Geometry::new(Vec::new(), Vec::new(), 1.0, 1.0)))) as jlong,
         Err(_) => 0,
-    }
+    })
 }
 
 #[no_mangle]
 pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_free(_e: JNIEnv, _c: JClass, h: jlong) {
     if h != 0 {
-        drop(unsafe { Box::from_raw(h as *mut Glide) });
+        guard((), || drop(unsafe { Box::from_raw(h as *mut Glide) }));
     }
 }
 
@@ -100,9 +118,11 @@ pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_free(
 pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_setLayout(
     env: JNIEnv, _c: JClass, h: jlong, codes: JIntArray, xs: JFloatArray, ys: JFloatArray, kw: jfloat, kh: jfloat,
 ) -> jboolean {
-    let Some(g) = glide(h) else { return 0 };
-    let Some((alphabet, geo)) = layout(&env, &codes, &xs, &ys, kw, kh) else { return 0 };
-    g.set_layout(&alphabet, geo) as jboolean
+    guard(0, || {
+        let Some(g) = glide(h) else { return 0 };
+        let Some((alphabet, geo)) = layout(&env, &codes, &xs, &ys, kw, kh) else { return 0 };
+        g.set_layout(&alphabet, geo) as jboolean
+    })
 }
 
 /// Lines `word TAB cost TAB fit TAB prob`, best first. `prev` is the word written just before (empty for none).
@@ -110,15 +130,18 @@ pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_setLa
 pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_decode<'a>(
     mut env: JNIEnv<'a>, _c: JClass, h: jlong, xs: JIntArray, ys: JIntArray, n: jint, prev: JString,
 ) -> JString<'a> {
-    let mut out = String::new();
     let prev = text(&mut env, &prev);
-    if let Some(g) = glide(h) {
-        let (x, y) = points(&env, &xs, &ys, n);
-        let hits: Vec<_> = g.decode_after(&x, &y, if prev.is_empty() { None } else { Some(prev.as_str()) }).to_vec();
-        for hit in hits {
-            out.push_str(&format!("{}\t{}\t{}\t{}\n", g.word(hit.id), hit.cost, g.fit(&hit), g.prob(hit.id)));
+    let out = guard(String::new(), || {
+        let mut out = String::new();
+        if let Some(g) = glide(h) {
+            let (x, y) = points(&env, &xs, &ys, n);
+            let hits: Vec<_> = g.decode_after(&x, &y, if prev.is_empty() { None } else { Some(prev.as_str()) }).to_vec();
+            for hit in hits {
+                out.push_str(&format!("{}\t{}\t{}\t{}\n", g.word(hit.id), hit.cost, g.fit(&hit), g.prob(hit.id)));
+            }
         }
-    }
+        out
+    });
     jstr(&mut env, out)
 }
 
@@ -127,10 +150,12 @@ pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_decod
 pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_observe(
     mut env: JNIEnv, _c: JClass, h: jlong, xs: JIntArray, ys: JIntArray, n: jint, word: JString, weight: jfloat,
 ) {
-    let Some(g) = glide(h) else { return };
-    let (x, y) = points(&env, &xs, &ys, n);
     let w = text(&mut env, &word);
-    g.observe(&x, &y, &w, weight);
+    guard((), || {
+        let Some(g) = glide(h) else { return };
+        let (x, y) = points(&env, &xs, &ys, n);
+        g.observe(&x, &y, &w, weight);
+    })
 }
 
 /// The swiping habit as text; with a non-null `set`, replaces it first (an empty string resets it).
@@ -138,37 +163,66 @@ pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_obser
 pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_style<'a>(
     mut env: JNIEnv<'a>, _c: JClass, h: jlong, set: JString,
 ) -> JString<'a> {
-    let mut out = String::new();
-    if let Some(g) = glide(h) {
-        if !set.is_null() {
-            let t = text(&mut env, &set);
-            g.style = if t.trim().is_empty() { Style::default() } else { Style::from_text(&t) };
+    let set_text = if set.is_null() { None } else { Some(text(&mut env, &set)) };
+    let out = guard(String::new(), || match glide(h) {
+        Some(g) => {
+            if let Some(t) = set_text {
+                g.style = if t.trim().is_empty() { Style::default() } else { Style::from_text(&t) };
+            }
+            g.style.to_text()
         }
-        out = g.style.to_text();
-    }
+        None => String::new(),
+    });
     jstr(&mut env, out)
 }
 
 /// Two blocks parted by a blank line: `word TAB probability points` for personal words, `word TAB points` for favourites.
 #[no_mangle]
 pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_setPersonal(mut env: JNIEnv, _c: JClass, h: jlong, t: JString) {
-    let Some(g) = glide(h) else { return };
     let t = text(&mut env, &t);
-    let mut blocks = t.split("\n\n");
-    let (extras, boosts) = (blocks.next().unwrap_or(""), blocks.next().unwrap_or(""));
-    let parse = |s: &str| -> Vec<(String, i32)> {
-        s.lines().filter_map(|l| l.split_once('\t')).filter_map(|(w, p)| Some((w.to_string(), p.trim().parse().ok()?))).collect()
-    };
-    let boosts: HashMap<String, i32> = parse(boosts).into_iter().collect();
-    g.set_personal(&parse(extras), &boosts);
+    guard((), || {
+        let Some(g) = glide(h) else { return };
+        let mut blocks = t.split("\n\n");
+        let (extras, boosts) = (blocks.next().unwrap_or(""), blocks.next().unwrap_or(""));
+        let parse = |s: &str| -> Vec<(String, i32)> {
+            s.lines().filter_map(|l| l.split_once('\t')).filter_map(|(w, p)| Some((w.to_string(), p.trim().parse().ok()?))).collect()
+        };
+        let boosts: HashMap<String, i32> = parse(boosts).into_iter().collect();
+        g.set_personal(&parse(extras), &boosts);
+    })
+}
+
+/// One personal word, available at once (a new word the user typed or added).
+#[no_mangle]
+pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_addPersonal(
+    mut env: JNIEnv, _c: JClass, h: jlong, word: JString, prob: jint, boost: jint,
+) {
+    let w = text(&mut env, &word);
+    guard((), || {
+        if let Some(g) = glide(h) {
+            g.add_personal(&w, prob, boost);
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_removePersonal(mut env: JNIEnv, _c: JClass, h: jlong, word: JString) {
+    let w = text(&mut env, &word);
+    guard((), || {
+        if let Some(g) = glide(h) {
+            g.remove_personal(&w);
+        }
+    })
 }
 
 /// What the last decode did: `expansions walked afterPhase0 afterPhase1 attempt truncated`.
 #[no_mangle]
 pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_stats<'a>(mut env: JNIEnv<'a>, _c: JClass, h: jlong) -> JString<'a> {
-    let s = glide(h).map_or(String::new(), |g| {
-        let s = g.stats;
-        format!("{} {} {} {} {} {}", s.expansions, s.walked, s.after_phase0, s.after_phase1, s.attempt, s.truncated as i32)
+    let s = guard(String::new(), || {
+        glide(h).map_or(String::new(), |g| {
+            let s = g.stats;
+            format!("{} {} {} {} {} {}", s.expansions, s.walked, s.after_phase0, s.after_phase1, s.attempt, s.truncated as i32)
+        })
     });
     jstr(&mut env, s)
 }

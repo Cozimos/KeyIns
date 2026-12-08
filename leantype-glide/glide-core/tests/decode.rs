@@ -104,3 +104,29 @@ fn a_tap_decodes_to_nothing() {
     let mut g = engine(WORDS);
     assert!(g.decode(&[100.0, 101.0], &[100.0, 100.0]).is_empty());
 }
+
+#[test]
+fn a_new_word_is_swipeable_at_once_and_can_be_removed() {
+    let mut g = engine(WORDS);
+    g.add_personal("quill", 140, 20); // not in the dictionary
+    let (xs, ys) = trace(&g, "quill");
+    let hits = g.decode(&xs, &ys).to_vec();
+    assert_eq!(g.word(hits[0].id), "quill");
+    g.remove_personal("quill");
+    let hits = g.decode(&xs, &ys).to_vec();
+    assert!(hits.iter().all(|h| g.word(h.id) != "quill"));
+}
+
+#[test]
+fn words_added_before_the_layout_is_known_wait_for_it() {
+    let mut b = Builder::new();
+    b.add_word("hello", 200);
+    let mut g = Glide::new(Dict::from_bytes(b.build().unwrap()).unwrap(), &[], Geometry::new(Vec::new(), Vec::new(), 1.0, 1.0));
+    g.add_personal("quill", 140, 20);
+    assert!(g.decode(&[0.0, 300.0], &[0.0, 0.0]).is_empty()); // no layout yet: nothing, and no crash
+    let (alphabet, geo) = geometry();
+    assert!(g.set_layout(&alphabet, geo));
+    let (xs, ys) = trace(&g, "quill");
+    let hits = g.decode(&xs, &ys).to_vec();
+    assert_eq!(g.word(hits[0].id), "quill");
+}

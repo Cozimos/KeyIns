@@ -107,18 +107,28 @@ pub fn norm_key(word: &str) -> Option<String> {
 
 impl Dict {
     pub fn from_bytes(bytes: Vec<u8>) -> Result<Dict, String> {
-        Dict::parse(Storage::Owned(bytes))
+        Dict::parse(Storage::Owned(bytes), true)
     }
 
-    /// Maps the file read-only. The file must never be modified in place; replace it with an atomic rename instead.
+    /// Maps the file read-only and checks only header and size, which is instant. Use for files that were checked once with
+    /// [`Dict::open_validated`] (import, compile, first run of a bundled file). Never modify the file in place; rename over it.
     pub fn open(path: &Path) -> Result<Dict, String> {
+        Dict::map(path, false)
+    }
+
+    /// Like [`Dict::open`] but walks every node and bigram: use once per new file.
+    pub fn open_validated(path: &Path) -> Result<Dict, String> {
+        Dict::map(path, true)
+    }
+
+    fn map(path: &Path, validate: bool) -> Result<Dict, String> {
         let f = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
         // SAFETY: dictionary files are written to a temporary name and renamed over the old one, never changed in place.
         let m = unsafe { memmap2::Mmap::map(&f) }.map_err(|e| format!("{}: {e}", path.display()))?;
-        Dict::parse(Storage::Mapped(m))
+        Dict::parse(Storage::Mapped(m), validate)
     }
 
-    fn parse(st: Storage) -> Result<Dict, String> {
+    fn parse(st: Storage, validate: bool) -> Result<Dict, String> {
         let (n_nodes, n_bigrams, n_words, strings_len) = {
             let b = st.bytes();
             if b.len() < HEADER || &b[..8] != MAGIC {
@@ -134,7 +144,12 @@ impl Dict {
         let bigrams_off = nodes_off + n_nodes as usize * NODE;
         let strings_off = bigrams_off + n_bigrams as usize * BIGRAM;
         let d = Dict { st, n_nodes, n_bigrams, n_words, strings_len, nodes_off, bigrams_off, strings_off };
-        d.validate()?;
+        if d.n_nodes < 1 || d.node(0).cp != 0 {
+            return Err("swipe dictionary has no root".to_string());
+        }
+        if validate {
+            d.validate()?;
+        }
         Ok(d)
     }
 
@@ -275,6 +290,22 @@ impl Dict {
         None
     }
 
+    /// Every stored pair as `(previous, next, score)`, score falling with the follower's rank (for merging into a new build).
+    pub fn bigram_list(&self) -> Vec<(String, String, u32)> {
+        let mut out = Vec::with_capacity(self.n_bigrams as usize);
+        let (mut cur, mut rank) = (NONE, 0u32);
+        for j in 0..self.n_bigrams {
+            let (p, n) = self.bigram(j);
+            if p != cur {
+                cur = p;
+                rank = 0;
+            }
+            out.push((self.word_of(p).to_string(), self.word_of(n).to_string(), 100_000 - rank));
+            rank += 1;
+        }
+        out
+    }
+
     /// Every word with its probability, in trie order (for tools and tests; not used while swiping).
     pub fn words(&self) -> Vec<(String, u8)> {
         let mut out = Vec::with_capacity(self.n_words as usize);
@@ -345,6 +376,17 @@ impl Builder {
                 self.words.insert(key, (prob, disp.to_string()));
             }
         }
+        true
+    }
+
+    /// Sets a word's probability whatever it was before (unlike [`Builder::add_word`], which keeps the higher one).
+    pub fn set_word(&mut self, word: &str, prob: u8) -> bool {
+        let Some(key) = norm_key(word) else { return false };
+        if prob == 0 {
+            self.words.remove(&key);
+            return true;
+        }
+        self.words.insert(key, (prob, word.trim().to_string()));
         true
     }
 
@@ -554,6 +596,46 @@ pub fn write_dict(b: Builder, out: &Path) -> Result<Stats, String> {
     Ok(stats)
 }
 
+/// Adds `add` (`word`, probability 1..=255) to the dictionary at `old` (if any) without losing what it has, and writes the
+/// result to `out`. A word in both gets `(old + 2 * new) / 3`: the newer compile counts double. Pairs are kept.
+pub fn merge_files(old: Option<&Path>, add: &Path, out: &Path) -> Result<Stats, String> {
+    let old = match old {
+        Some(p) if p.is_file() => Some(Dict::open_validated(p)?),
+        _ => None,
+    };
+    let f = File::open(add).map_err(|e| format!("{}: {e}", add.display()))?;
+    let mut raw: Vec<(String, f64)> = Vec::new();
+    for line in BufReader::new(f).lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        let mut parts = line.split('\t');
+        let (Some(w), Some(v)) = (parts.next(), parts.next()) else { continue };
+        if let Ok(v) = v.trim().parse::<f64>() {
+            raw.push((w.to_string(), v));
+        }
+    }
+    let mut b = Builder::new();
+    if let Some(d) = &old {
+        for (w, p) in d.words() {
+            b.add_word(&w, p);
+        }
+        for (p, n, s) in d.bigram_list() {
+            b.add_bigram(&p, &n, s);
+        }
+    }
+    for (w, p) in scale_probs(raw) {
+        match old.as_ref().and_then(|d| d.find_word(&w).map(|id| (d.word_of(id).to_string(), d.node(id).prob))) {
+            Some((shown, before)) => {
+                let merged = ((before as u32 + 2 * p as u32 + 1) / 3).clamp(1, 255) as u8;
+                b.set_word(&shown, merged);
+            }
+            None => {
+                b.add_word(&w, p);
+            }
+        }
+    }
+    write_dict(b, out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -601,6 +683,28 @@ mod tests {
         assert_eq!(d.follower_rank(the, there), Some(0));
         assert_eq!(d.follower_rank(the, then), Some(1));
         assert_eq!(d.follower_rank(then, the), None);
+    }
+
+    #[test]
+    fn merge_weights_the_new_compile_double() {
+        let dir = std::env::temp_dir().join(format!("lgd-merge-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (old, add, out) = (dir.join("old.lgd"), dir.join("add.tsv"), dir.join("out.lgd"));
+        write_dict({
+            let mut b = Builder::new();
+            b.add_word("hello", 90);
+            b.add_word("world", 100);
+            b.add_bigram("hello", "world", 5);
+            b
+        }, &old).unwrap();
+        std::fs::write(&add, "hello\t120\nnewword\t80\n").unwrap();
+        merge_files(Some(&old), &add, &out).unwrap();
+        let d = Dict::open_validated(&out).unwrap();
+        assert_eq!(d.node(d.find("hello").unwrap()).prob, 110); // (90 + 2*120 + 1) / 3
+        assert_eq!(d.node(d.find("world").unwrap()).prob, 100); // untouched
+        assert_eq!(d.node(d.find("newword").unwrap()).prob, 80); // added, not overwritten
+        assert_eq!(d.follower_rank(d.find("hello").unwrap(), d.find("world").unwrap()), Some(0));
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

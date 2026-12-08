@@ -381,7 +381,12 @@ fun <T: Any?> SearchScreen(
                     Scaffold(
                         contentWindowInsets = WindowInsets(0)
                     ) { innerPadding ->
-                        LazyColumn(contentPadding = innerPadding) {
+                        val listState = rememberLazyListState()
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.verticalScrollbar(listState, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
+                            contentPadding = innerPadding
+                        ) {
                             if (searchText.text.isBlank() && headerContent != null) {
                                 item {
                                     headerContent()

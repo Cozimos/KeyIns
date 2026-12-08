@@ -66,7 +66,6 @@ import helium314.keyboard.latin.utils.UncachedInputMethodManagerUtils
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.settings.preferences.ListPreference
 import helium314.keyboard.settings.preferences.LoadEmojiLibPreference
-import helium314.keyboard.settings.preferences.LoadGestureLibPreference
 import helium314.keyboard.settings.preferences.isGestureLibInstalled
 import helium314.keyboard.settings.preferences.Preference
 import helium314.keyboard.settings.preferences.TextInputPreference
@@ -344,7 +343,6 @@ fun WelcomeWizard(
                         val trigger = refreshTrigger // Force recomposition
                         val locale = helium314.keyboard.latin.RichInputMethodManager.getInstance().currentSubtype.locale
                         val emojiLibInstalled = java.io.File(helium314.keyboard.latin.utils.DictionaryInfoUtils.getCacheDirectoryForLocale(locale, ctx), "emoji_${locale.language}.dict").exists()
-                        val gestureLibInstalled = isGestureLibInstalled(ctx)
 
                         Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.medium)) {
                             LoadEmojiLibPreference(
@@ -352,20 +350,6 @@ fun WelcomeWizard(
                                 onSuccess = { refreshTrigger++ }
                             )
                             if (emojiLibInstalled) {
-                                Icon(painterResource(R.drawable.ic_setup_check), null, Modifier.align(Alignment.CenterEnd).padding(end = 16.dp), tint = MaterialTheme.colorScheme.primary)
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.shapes.medium)) {
-                            LoadGestureLibPreference(
-                                title = stringResource(R.string.load_gesture_library),
-                                restartOnSuccess = false,
-                                onSuccess = { 
-                                    requiresRestart = true
-                                    refreshTrigger++ 
-                                }
-                            )
-                            if (gestureLibInstalled) {
                                 Icon(painterResource(R.drawable.ic_setup_check), null, Modifier.align(Alignment.CenterEnd).padding(end = 16.dp), tint = MaterialTheme.colorScheme.primary)
                             }
                         }

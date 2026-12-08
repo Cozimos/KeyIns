@@ -168,9 +168,6 @@ interface DictionaryFacilitator {
 
     fun forEachMainDictionaryWord(consumer: WordConsumer) {}
 
-    /** Words from the user dictionary and the learned history (with frequency), for glide typing: names become swipeable. */
-    fun forEachPersonalWord(consumer: WordConsumer) {}
-
     companion object {
         val ALL_DICTIONARY_TYPES = arrayOf(
             Dictionary.TYPE_MAIN,

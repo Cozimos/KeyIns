@@ -56,7 +56,6 @@ import helium314.keyboard.latin.utils.locale
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.isMainDictionaryMissing
 import helium314.keyboard.settings.SettingsDestination
-import helium314.keyboard.settings.preferences.LoadGestureLibPreference
 
 @Composable
 fun GestureTypingScreen(
@@ -84,9 +83,6 @@ fun GestureTypingScreen(
         buildList {
             add(R.string.settings_category_configuration)
             add(Settings.PREF_GESTURE_INPUT)
-            if (helium314.keyboard.latin.BuildConfig.BUILD_TYPE != "nouserlib") {
-                add(SettingsWithoutKey.LOAD_GESTURE_LIB)
-            }
 
             if (hasGestureLib && gestureEnabled) {
                 add(R.string.settings_category_visuals)
@@ -246,9 +242,6 @@ fun createGestureTypingSettings(context: Context) = listOf(
             description = { stringResource(R.string.abbreviation_unit_milliseconds, (it + 100).toString()) },
             stepSize = 10,
         ) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
-    },
-    Setting(context, SettingsWithoutKey.LOAD_GESTURE_LIB, R.string.load_gesture_library, R.string.load_gesture_library_summary) {
-        LoadGestureLibPreference(it.title)
     },
     Setting(context, Settings.PREF_FULL_KEYBOARD_SWIPE, R.string.full_keyboard_swipe_gesture, R.string.full_keyboard_swipe_gesture_summary) {
         val items = listOf(
