@@ -117,7 +117,7 @@ pub fn suggest(d: &Dict, typed: &str, prev: Option<&str>, max: usize) -> Vec<Sug
             if is_word {
                 if Some(id) != exact {
                     let extra = d.word_of(id).chars().count().saturating_sub(q.len()).min(10) as i32;
-                    cand.push((id, 500_000 + n.prob as i32 * 500 - extra * 15_000, 2));
+                    cand.push((id, 500_000 + n.prob as i32 * 500 - extra * 5_000, 2));
                     got += 1;
                 }
                 continue;
