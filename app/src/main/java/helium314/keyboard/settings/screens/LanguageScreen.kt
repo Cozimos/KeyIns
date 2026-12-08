@@ -238,8 +238,6 @@ private fun SubtypeRow(subtype: InputMethodSubtype, isEnabled: Boolean) {
             Switch(
                 checked = isEnabled,
                 onCheckedChange = {
-                    if (it && !dictsAvailable(subtype.locale(), ctx))
-                        showNoDictDialog = true
                     if (it) SubtypeSettings.addEnabledSubtype(ctx.prefs(), subtype)
                     else SubtypeSettings.removeEnabledSubtype(ctx, subtype)
                     (ctx.getActivity() as? SettingsActivity)?.prefChanged()

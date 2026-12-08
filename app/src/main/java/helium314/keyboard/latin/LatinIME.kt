@@ -1661,7 +1661,8 @@ class LatinIME : InputMethodService(),
     fun onStartBatchInput() {
         dismissPhysicalKeyChoices()
         if (!JniUtils.sHaveNativeGestureLib) {
-            keyboardSwitcher.showToast(getString(R.string.load_gesture_library), true)
+            keyboardSwitcher.showToast(
+                "Glide engine not available: " + (helium314.keyboard.latin.glide.LeanGlideNative.loadError ?: "libleantype_glide.so is not in this build"), true)
             inputLogic.onCancelBatchInput(handler)
             return
         }

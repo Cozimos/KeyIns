@@ -4,6 +4,7 @@
 
 use glide_core::dict::{merge_files, Dict};
 use glide_core::engine::{Geometry, Glide, Style, MAX_POINTS};
+use glide_core::suggest::{frequency, next_words, suggest, Sug};
 use jni::objects::{JClass, JFloatArray, JIntArray, JString};
 use jni::sys::{jboolean, jfloat, jint, jlong};
 use jni::JNIEnv;
@@ -225,4 +226,60 @@ pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_stats
         })
     });
     jstr(&mut env, s)
+}
+
+// ---- typing suggestions: a second, read-only mapping of the same dictionary file ----
+
+fn dict_ref<'a>(h: jlong) -> Option<&'a Dict> {
+    if h == 0 { None } else { Some(unsafe { &*(h as *const Dict) }) }
+}
+
+fn lines(v: Vec<Sug>) -> String {
+    v.iter().map(|s| format!("{}\t{}\t{}\n", s.word, s.score, s.kind)).collect()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_suggestOpen(mut env: JNIEnv, _c: JClass, path: JString) -> jlong {
+    let p = text(&mut env, &path);
+    guard(0, || match Dict::open(Path::new(&p)) {
+        Ok(d) => Box::into_raw(Box::new(d)) as jlong,
+        Err(_) => 0,
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_suggestFree(_e: JNIEnv, _c: JClass, h: jlong) {
+    if h != 0 {
+        guard((), || drop(unsafe { Box::from_raw(h as *mut Dict) }));
+    }
+}
+
+/// Probability 0..255 of the word, -1 when absent.
+#[no_mangle]
+pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_suggestFrequency(mut env: JNIEnv, _c: JClass, h: jlong, word: JString) -> jint {
+    let w = text(&mut env, &word);
+    guard(-1, || dict_ref(h).map_or(-1, |d| frequency(d, &w)))
+}
+
+/// Lines `word TAB score TAB kind` for the typed prefix or word, best first.
+#[no_mangle]
+pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_suggest<'a>(
+    mut env: JNIEnv<'a>, _c: JClass, h: jlong, typed: JString, prev: JString, max: jint,
+) -> JString<'a> {
+    let (t, p) = (text(&mut env, &typed), text(&mut env, &prev));
+    let out = guard(String::new(), || match dict_ref(h) {
+        Some(d) => lines(suggest(d, &t, if p.is_empty() { None } else { Some(p.as_str()) }, max.max(1) as usize)),
+        None => String::new(),
+    });
+    jstr(&mut env, out)
+}
+
+/// Lines `word TAB score TAB kind` of the words that usually follow `prev`.
+#[no_mangle]
+pub extern "system" fn Java_helium314_keyboard_latin_glide_LeanGlideNative_suggestNext<'a>(
+    mut env: JNIEnv<'a>, _c: JClass, h: jlong, prev: JString, max: jint,
+) -> JString<'a> {
+    let p = text(&mut env, &prev);
+    let out = guard(String::new(), || dict_ref(h).map_or(String::new(), |d| lines(next_words(d, &p, max.max(1) as usize))));
+    jstr(&mut env, out)
 }

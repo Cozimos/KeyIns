@@ -49,6 +49,16 @@ object LeanGlide {
 
     val available: Boolean get() = LeanGlideNative.loaded
 
+    @Volatile private var lastError: String? = null
+
+    /** One line saying what the engine is doing, for the dictionary settings: why swiping might not work. */
+    fun state(): String = when {
+        !LeanGlideNative.loaded -> "Engine library missing from this build: ${LeanGlideNative.loadError}"
+        lastError != null -> "Error: $lastError"
+        synchronized(lock) { handle != 0L } -> "Engine ready (${synchronized(lock) { handleTag }})"
+        else -> "Engine not open yet: no swipe dictionary for this language"
+    }
+
     /** The language a dictionary file is named after: "en_US", "id" (Android still reports Indonesian as "in"). */
     fun tagOf(locale: Locale): String {
         val lang = when (locale.language) { "in" -> "id"; "iw" -> "he"; "ji" -> "yi"; else -> locale.language }.ifEmpty { "und" }
@@ -92,21 +102,23 @@ object LeanGlide {
             try {
                 val f = prepare(app, facilitator, locale) ?: return@execute
                 val h = LeanGlideNative.open(f.absolutePath)
-                if (h == 0L) { Log.w(TAG, "could not open $f"); f.delete(); marker(f).delete(); return@execute }
+                if (h == 0L) { lastError = "could not open ${f.name}"; Log.w(TAG, "could not open $f"); f.delete(); marker(f).delete(); return@execute }
                 File(dir(app), "style.txt").takeIf { it.isFile }?.let { LeanGlideNative.style(h, it.readText()) }
                 pushLearned(h, facilitator, locale)
                 synchronized(lock) {
                     if (handle != 0L) LeanGlideNative.free(handle)
                     handle = h; handleTag = tag; keyboardRef = null
                 }
+                lastError = null
             } catch (t: Throwable) {
+                lastError = "${t.javaClass.simpleName}: ${t.message}"
                 Log.w(TAG, "opening the swipe dictionary failed", t)
             } finally { synchronized(lock) { opening = null } }
         }
     }
 
     /** Picks, copies and verifies the file to open. */
-    private fun prepare(context: Context, facilitator: DictionaryFacilitator, locale: Locale): File? {
+    private fun prepare(context: Context, facilitator: DictionaryFacilitator?, locale: Locale): File? {
         val tag = tagOf(locale)
         var f = existingFile(context, locale)
         val bundled = candidates(tag).firstOrNull { name ->
@@ -122,7 +134,7 @@ object LeanGlide {
             marker(target).delete()
             f = target
         }
-        if (f == null) f = compileFromMainDictionary(context, facilitator, locale) // a language nobody curated yet: once, then it is yours
+        if (f == null && facilitator != null) f = compileFromMainDictionary(context, facilitator, locale) // a language nobody curated yet: once, then it is yours
         if (f == null) return null
         if (readMarker(f)["len"] != f.length().toString()) { // new file: check every node once, then trust it
             val r = LeanGlideNative.verify(f.absolutePath)
@@ -131,6 +143,12 @@ object LeanGlide {
         }
         return f
     }
+
+    /** The language's checked dictionary file, copied from the APK if needed (for typing suggestions). Null when there is none. */
+    @Synchronized
+    fun fileFor(context: Context, locale: Locale): File? = try {
+        prepare(context.applicationContext, null, locale)
+    } catch (t: Throwable) { lastError = "${t.javaClass.simpleName}: ${t.message}"; null }
 
     /** Writes every word of the language's main dictionary as `word TAB probability` and adds it to the swipe dictionary (made if absent). */
     fun compileFromMainDictionary(context: Context, facilitator: DictionaryFacilitator, locale: Locale): File? {

@@ -28,13 +28,17 @@ object DictionaryFactory {
     //  allow users to block certain dictionaries (not sure how this should work exactly)
     fun createMainDictionaryCollection(context: Context, locale: Locale, useEmojiDict: Boolean): DictionaryCollection {
         val dictList = LinkedList<Dictionary>()
+        // the main dictionary is the bundled .lgd; no .dict is downloaded or used for it
+        val lgd = helium314.keyboard.latin.glide.LgdDictionary.open(context, locale)
+        if (lgd != null) dictList.add(lgd)
         val (extracted, nonExtracted) = getAvailableDictsForLocale(locale, context, useEmojiDict)
-        extracted.sortedBy { !it.name.endsWith(DictionaryInfoUtils.USER_DICTIONARY_SUFFIX) }.forEach {
+        extracted.filter { lgd == null || it.name.substringBefore("_") != Dictionary.TYPE_MAIN }.sortedBy { !it.name.endsWith(DictionaryInfoUtils.USER_DICTIONARY_SUFFIX) }.forEach {
             // we sort to have user dicts first, so they have priority over internal dicts of the same type
             checkAndAddDictionaryToListIfNewType(it, dictList, locale, context)
         }
         nonExtracted.forEach { filename ->
             val type = filename.substringBefore("_")
+            if (lgd != null && type == Dictionary.TYPE_MAIN) return@forEach
             if (dictList.any { it.mDictType == type }) return@forEach
             val extractedFile = DictionaryInfoUtils.extractAssetsDictionary(filename, locale, context) ?: return@forEach
             checkAndAddDictionaryToListIfNewType(extractedFile, dictList, locale, context)

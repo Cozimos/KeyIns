@@ -1,0 +1,8 @@
+8	build date	2025-02-13
+22	WORD_TYPES	28450
+26	de.uni_leipzig.asv.medusa.filter.sidx.IDXNeighbourhoodFilterImpl.COOCCURRENCE_TYPES	8686
+27	WORD_TOKENS	186859
+28	SOURCES	9815
+33	SENTENCES	10000
+201	git revision toolchain	406a2d7824b1a2b4b2f4b79be729fd2b7b8296ec
+202	git revision resources	681b682caa6c3c8250f8ab2c51ba3acc1c579959

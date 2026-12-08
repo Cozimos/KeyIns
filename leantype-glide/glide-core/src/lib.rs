@@ -7,3 +7,4 @@
 
 pub mod dict;
 pub mod engine;
+pub mod suggest;

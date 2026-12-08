@@ -16,8 +16,8 @@ class GestureEnabler {
     private var mClipboardInlineInputActive = false
 
     private fun updateGestureHandlingMode() {
-        mShouldHandleGesture = mMainDictionaryAvailable &&
-                mGestureHandlingEnabledByInputField &&
+        // swipe is decoded from the bundled swipe dictionary: it must not wait for the keyboard's main dictionary download
+        mShouldHandleGesture = mGestureHandlingEnabledByInputField &&
                 mGestureHandlingEnabledByUser &&
                 !mClipboardInlineInputActive &&
                 !AccessibilityUtils.instance.isTouchExplorationEnabled
@@ -47,6 +47,6 @@ class GestureEnabler {
     }
 
     fun shouldHandleGesture(): Boolean = mShouldHandleGesture
-    fun isMainDictionaryAvailable(): Boolean = mMainDictionaryAvailable
+    fun isMainDictionaryAvailable(): Boolean = true // swipe no longer depends on it (also silences the download toast)
     fun isGestureHandlingEnabledByUser(): Boolean = mGestureHandlingEnabledByUser
 }

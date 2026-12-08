@@ -106,6 +106,8 @@ fun SwipeDictionaryScreen(onClickBack: () -> Unit) {
                             FilterChip(selected = loc == selected, onClick = { selected = loc }, label = { Text(loc.getDisplayLanguage(loc).replaceFirstChar { it.titlecase(loc) }) })
                         }
                     }
+                    Text(LeanGlide.state(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp))
                     Text(
                         when {
                             selected == null -> "No language enabled"

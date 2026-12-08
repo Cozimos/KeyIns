@@ -234,6 +234,12 @@ impl Dict {
 
     /// The terminal node of `key` (already normalised, see [`norm_key`]).
     pub fn find(&self, key: &str) -> Option<u32> {
+        let cur = self.descend(key)?;
+        if self.node(cur).terminal { Some(cur) } else { None }
+    }
+
+    /// The node reached by `key`, a word or only the start of one.
+    pub fn descend(&self, key: &str) -> Option<u32> {
         let mut cur = 0u32;
         for ch in key.chars() {
             let n = self.node(cur);
@@ -255,7 +261,31 @@ impl Dict {
             }
             cur = found?;
         }
-        if self.node(cur).terminal { Some(cur) } else { None }
+        Some(cur)
+    }
+
+    /// The followers of `prev` in the word list, best first.
+    pub fn followers(&self, prev: u32) -> Vec<u32> {
+        let (mut lo, mut hi) = (0u32, self.n_bigrams);
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            if self.bigram(mid).0 < prev {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        let mut out = Vec::new();
+        let mut j = lo;
+        while j < self.n_bigrams {
+            let (p, n) = self.bigram(j);
+            if p != prev {
+                break;
+            }
+            out.push(n);
+            j += 1;
+        }
+        out
     }
 
     /// Looks a word up as typed (any capitals).

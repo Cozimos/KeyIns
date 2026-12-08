@@ -580,6 +580,8 @@ fun invalidateMissingDictCache() {
 
 // ponytail: check if the main dictionary is missing/not loaded for a given locale
 fun isMainDictionaryMissing(context: Context, locale: Locale): Boolean {
+    return false // the main dictionary is bundled (.lgd): nothing to download, never ask
+    @Suppress("UNREACHABLE_CODE")
     val tag = locale.toLanguageTag()
     return missingDictCache.getOrPut(tag) {
         isMainDictionaryMissingInternal(context, locale)

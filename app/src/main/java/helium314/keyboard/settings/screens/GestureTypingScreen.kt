@@ -71,7 +71,7 @@ fun GestureTypingScreen(
     val gestureFloatingPreviewEnabled = prefs.getBoolean(Settings.PREF_GESTURE_FLOATING_PREVIEW_TEXT, Defaults.PREF_GESTURE_FLOATING_PREVIEW_TEXT)
     val previewTrailEnabled = prefs.getBoolean(Settings.PREF_GESTURE_PREVIEW_TRAIL, Defaults.PREF_GESTURE_PREVIEW_TRAIL)
     val enabledSubtypes = SubtypeSettings.getEnabledSubtypes(true)
-    val missingDict = enabledSubtypes.any { isMainDictionaryMissing(ctx, it.locale()) }
+    val missingDict = false // swipe uses its own bundled dictionary: no keyboard dictionary download needed
 
     val fineTuneGestureExpanded = fineTuneExpanded(prefs, Settings.PREF_EXPAND_FINE_TUNE_GESTURE, Defaults.PREF_EXPAND_FINE_TUNE_GESTURE)
     val fineTuneSwipesExpanded = fineTuneExpanded(prefs, Settings.PREF_EXPAND_FINE_TUNE_SWIPES, Defaults.PREF_EXPAND_FINE_TUNE_SWIPES)
